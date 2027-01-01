@@ -4,8 +4,11 @@ import { filterSchemes } from '../src/shared';
 import { ModelError } from '../src/services/ai';
 import { createRetriever, createSchemeLoader, SchemeDataError } from '../src/services/rag';
 
+// Keep the small-library ranking tests deterministic as the national snapshot changes.
+const local = createSchemeLoader('data/schemes');
+
 test('library search accepts partial words, acronyms and multiple terms in any order', () => {
-  const docs = createSchemeLoader()();
+  const docs = local();
   assert.deepEqual(filterSchemes(docs, '   '), docs);
   for (const [query, expected] of [
     ['  PMKISAN ', 'pm-kisan'],
@@ -20,7 +23,7 @@ test('library search accepts partial words, acronyms and multiple terms in any o
 
 test('concurrent questions share one index, rank independently, and respect topK', async () => {
   let builds = 0;
-  const retrieve = createRetriever(undefined, async inputs => {
+  const retrieve = createRetriever(local, async inputs => {
     if (inputs[0].startsWith('search_document: ')) {
       builds++;
       return inputs.map(text => {
@@ -48,7 +51,7 @@ test('empty queries and invalid limits avoid model and file access', async () =>
 });
 
 test('missing embeddings fall back to scheme keywords without padding unrelated results', async () => {
-  const retrieve = createRetriever(undefined, async () => { throw new ModelError('offline'); });
+  const retrieve = createRetriever(local, async () => { throw new ModelError('offline'); });
   const cases = [
     ['Am I eligible for PM Kisan?', 'pm-kisan'],
     ['What documents do I need for Ayushman Bharat?', 'ayushman-bharat'],
@@ -66,7 +69,7 @@ test('missing embeddings fall back to scheme keywords without padding unrelated 
 
 test('a transient index failure is retried on the next request', async () => {
   let attempts = 0;
-  const retrieve = createRetriever(undefined, async inputs => {
+  const retrieve = createRetriever(local, async inputs => {
     if (++attempts === 1) throw new ModelError('offline');
     return inputs.map(text => text.includes('PM-KISAN') || text.startsWith('search_query:') ? [1] : [-1]);
   });
@@ -77,7 +80,7 @@ test('a transient index failure is retried on the next request', async () => {
 
 test('cancellation does not silently turn into a keyword search', async () => {
   const controller = new AbortController();
-  const retrieve = createRetriever(undefined, async inputs => {
+  const retrieve = createRetriever(local, async inputs => {
     controller.abort();
     return inputs.map(() => [1]);
   });
@@ -86,7 +89,7 @@ test('cancellation does not silently turn into a keyword search', async () => {
 });
 
 test('exact names and acronyms bypass embedding calls and keep comparisons in scope', async () => {
-  const retrieve = createRetriever(undefined, async () => assert.fail('unexpected model call'));
+  const retrieve = createRetriever(local, async () => assert.fail('unexpected model call'));
   for (const [query, id] of [
     ['Can I apply for PM Awas?', 'pm-awas-yojana'],
     ['PMKISAN eligibility', 'pm-kisan'],

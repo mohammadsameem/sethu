@@ -1,5 +1,6 @@
 import { Download, RotateCcw } from 'lucide-react';
 import { UI_TRANSLATIONS } from './languages';
+import { SchemeSource } from './SchemeSource';
 import { checklistText, planFor } from './planner';
 import type { Language, Scheme } from './shared';
 import type { Planner } from './usePlanner';
@@ -26,6 +27,7 @@ export function DocumentChecklist({ language, scheme, planner }: ChecklistProps)
   return (
     <section className="px-5 sm:px-7 py-5 overflow-y-auto min-h-0" aria-label={ui.checklist}>
       <h3 className="text-lg font-semibold leading-snug" lang="en" dir="ltr">{scheme.schemeName}</h3>
+      <SchemeSource scheme={scheme} language={language} />
       <div className="flex items-center justify-between gap-3 mt-5 text-sm text-amber-200">
         <span>{ui.checklist}</span>
         <span role="status" dir="ltr" className="tabular-nums">{checked.length} / {items.length}</span>

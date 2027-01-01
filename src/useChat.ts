@@ -2,21 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import { isSourceList, loadHistory, saveHistory, type Message } from './history';
 import { UI_TRANSLATIONS } from './languages';
 import type { Section } from './sections';
-import { MAX_MESSAGE_LENGTH, type Language, type Scheme } from './shared';
+import { MAX_MESSAGE_LENGTH, type Language, type SchemeInfo } from './shared';
+import { useSchemeDetails } from './useSchemes';
 
 type Failure = { message: string; matches: string[] };
 
 interface ChatOptions {
   language: Language;
-  schemes: Scheme[];
+  byName: Map<string, SchemeInfo>;
   notify: (notice: string) => void;
   stopSpeech: () => void;
   readAloud: (answer: Message) => void;
 }
 
-export function useChat({ language, schemes, notify, stopSpeech, readAloud }: ChatOptions) {
+export function useChat({ language, byName, notify, stopSpeech, readAloud }: ChatOptions) {
   const [messages, setMessages] = useState<Message[]>(loadHistory);
-  const [selected, setSelected] = useState<Scheme>();
+  const [selectionOrName, setSelected] = useState<SchemeInfo | string>();
+  const selection = typeof selectionOrName === 'string' ? byName.get(selectionOrName) : selectionOrName;
+  const { scheme } = useSchemeDetails(selection);
+  const selected = scheme ?? selection;
   const [isLoading, setIsLoading] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const request = useRef<AbortController | null>(null);
@@ -32,7 +36,7 @@ export function useChat({ language, schemes, notify, stopSpeech, readAloud }: Ch
   useEffect(() => () => request.current?.abort(), []);
 
   function selectSingleMatch(titles: string[]) {
-    setSelected(titles.length === 1 ? schemes.find(doc => doc.schemeName === titles[0]) : undefined);
+    setSelected(titles.length === 1 ? titles[0] : undefined);
   }
 
   async function send(text: string, { voice = false, retry }: { voice?: boolean; retry?: Message } = {}) {

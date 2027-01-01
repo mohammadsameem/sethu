@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { parsePlan, planFor, updatePlan, type Plan, type PlanEntry } from './planner';
-import type { Scheme } from './shared';
+import { parsePlan, updatePlan, type Plan, type PlanEntry } from './planner';
+import type { SchemeInfo } from './shared';
 
 const KEY = 'sethu_planner_v1';
 
@@ -39,9 +39,9 @@ export function usePlanner() {
     persist(updatePlan(plan, entry));
   }
 
-  function toggleSaved(scheme: Scheme) {
-    const entry = planFor(plan, scheme);
-    update({ ...entry, saved: !entry.saved });
+  function toggleSaved({ id }: SchemeInfo) {
+    const entry = plan.find(item => item.id === id);
+    update({ id, saved: !entry?.saved, checked: entry?.checked ?? [] });
   }
 
   const savedIds = new Set(plan.filter(item => item.saved).map(item => item.id));

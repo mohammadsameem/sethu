@@ -1,5 +1,5 @@
 import { readSections } from './sections';
-import type { Scheme } from './shared';
+import { datasetUrl, licenseUrl, officialUrl, snapshotDate, type Scheme } from './shared';
 
 export interface PlanEntry {
   id: string;
@@ -67,6 +67,11 @@ export function checklistText(scheme: Scheme, plan: Plan): string {
     `Required documents (${checked.length}/${items.length})`,
     ...items.map(label => `[${checked.includes(label) ? 'x' : ' '}] ${label}`),
     ...(apply ? ['', apply.content.replace(/^##\s+/, '').replace(/\*\*/g, '')] : []),
+    ...(scheme.slug ? ['', `myScheme · ${officialUrl(scheme.slug)}`] : []),
+    ...(scheme.slug && !scheme.localSummary ? [
+      `Adapted from SmartDuke Technologies (${snapshotDate}) · ${datasetUrl}`,
+      `CC BY 4.0 · ${licenseUrl}`,
+    ] : []),
     '',
   ].join('\n').replace(/\r?\n/g, '\r\n');
 }

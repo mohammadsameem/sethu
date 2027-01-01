@@ -41,6 +41,49 @@ async function openApp(t: TestContext, width: number): Promise<Page> {
   return page;
 }
 
+test('a phone can page, filter by region and category, retry details and read an imported document', async t => {
+  const page = await openApp(t, 360);
+  let requests = 0;
+  await page.route('**/api/schemes/apjkrl', route =>
+    ++requests === 1 ? route.fulfill({ status: 503, json: {} }) : route.continue());
+  await page.getByRole('button', { name: 'Browse schemes' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('1–25 / 4,695').waitFor();
+  assert.equal(await dialog.getByRole('listitem').count(), 25);
+  await dialog.getByLabel('Next page').click();
+  await dialog.getByText('26–50 / 4,695').waitFor();
+  await dialog.getByLabel('All regions').selectOption('Kerala');
+  assert.ok(await dialog.getByLabel('Previous page').isDisabled());
+  await dialog.getByLabel('All categories').selectOption('Education & Learning');
+  await dialog.getByRole('searchbox').fill('Kalam');
+  await dialog.getByText('APJ Abdul Kalam Scholarship', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await dialog.getByRole('heading', { name: 'Eligibility Criteria' }).waitFor();
+  assert.equal(await dialog.getByRole('link', { name: 'View on myScheme' }).getAttribute('href'),
+    'https://www.myscheme.gov.in/schemes/apjkrl');
+  assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth));
+  await dialog.getByRole('button', { name: /Checklist/ }).click();
+  await dialog.getByRole('checkbox').first().check();
+  await dialog.getByRole('button', { name: 'APJ Abdul Kalam Scholarship', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Ask about this scheme' }).click();
+  await page.getByRole('button', { name: 'Eligibility', exact: true }).click();
+  await page.getByText(/permanent resident of Kerala/).waitFor();
+  assert.equal(requests, 2);
+});
+
+test('search narrows both comparison selectors and fetches the selected national records', async t => {
+  const page = await openApp(t, 1024);
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('searchbox').fill('PMJDY');
+  await dialog.getByLabel('Compare 1').selectOption('pmjdy');
+  await dialog.getByRole('searchbox').fill('MGNREGA');
+  await dialog.getByLabel('Compare 2').selectOption('mgnrega');
+  await dialog.getByRole('article').first().getByText(/Indian National/).waitFor();
+  await dialog.getByRole('article').last().getByText(/at least 18 years/).waitFor();
+  assert.equal(await dialog.getByRole('link', { name: 'View on myScheme' }).count(), 2);
+});
+
 test('a mobile user can read an excerpt and ask a follow-up without uploading history', async t => {
   const page = await openApp(t, 360);
   const questions: unknown[] = [];

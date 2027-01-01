@@ -56,7 +56,7 @@ test('storage parsing ignores invalid entries and extra fields', () => {
   ])), [{ id: 'a', saved: true, checked: ['ID'] }]);
 });
 
-test('download includes only the scheme title, current requirements, progress and application steps', () => {
+test('download includes current requirements, progress, application steps and a source link', () => {
   const doc = example('- Photo ID\n- Address');
   const plan = [{ id: doc.id, saved: true, checked: ['Photo ID', 'obsolete'] },
     { id: 'another', saved: true, checked: ['other checklist'] }];
@@ -64,6 +64,6 @@ test('download includes only the scheme title, current requirements, progress an
   assert.match(text, /\(1\/2\)/);
   assert.match(text, /\[x\] Photo ID\r\n\[ \] Address/);
   assert.match(text, /How to Apply\r\nAsk locally\./);
-  assert.ok(text.trimEnd().endsWith('Ask locally.'));
+  assert.ok(text.trimEnd().endsWith('https://www.myscheme.gov.in/schemes/pm-kisan'));
   assert.doesNotMatch(text, /obsolete|other checklist/);
 });

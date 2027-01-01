@@ -1,8 +1,8 @@
 # Sethu
 
-Sethu helps people explore Indian government welfare schemes by text or voice. The app searches the local Markdown files in [data/schemes](data/schemes) and uses Ollama to explain the results in plain language.
+Sethu helps people explore Indian government welfare schemes by text or voice. The local library has **4,695 entries** across 15 categories. It includes 687 central entries and 4,008 entries from all 28 states and 8 union territories.
 
-A community worker or a family using a shared device can ask about documents, benefits and eligibility in their preferred language. The included summaries cover six schemes. They can become outdated, and the model can make mistakes. Check the current rules with the relevant government office or portal before acting on an answer.
+The [catalog](data/README.md) combines Sethu guides with a **5 July 2026** snapshot of [myScheme](https://www.myscheme.gov.in/search) compiled by [SmartDuke Technologies](https://schemefit.com) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Entries include general guides, individual benefits and programme components. Coverage is incomplete and may include older schemes. Use the source links to check current rules and application windows.
 
 ## Run locally
 
@@ -13,7 +13,9 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000) and select **Browse schemes**. The local library works without a model. Search in English by name, abbreviation or topic, such as `PMAY` or `LPG`, and select a result to read the summary.
+Open [localhost:3000](http://localhost:3000) and select **Browse schemes**. Choose **Central** or a state or union territory and optionally narrow the results by category. Search in English by title, abbreviation, department or topic. For example, combine **Kerala**, **Education & Learning** and `Kalam`. Region describes the administering government. It does not determine personal eligibility.
+
+Browsing, comparing, saving and reading summaries work without a model or an internet connection while Sethu runs locally. The **View on myScheme** link opens the government portal in a new tab and requires internet access.
 
 Select **Ask about this scheme** to see shortcuts for eligibility, benefits, documents and how to apply. Each shortcut copies the original English section into the conversation without invoking Ollama. The **Local summary · English** label identifies these excerpts. A shortcut leaves any draft in the message box.
 
@@ -33,7 +35,7 @@ npm run build
 npm start
 ```
 
-Open [127.0.0.1:3000](http://127.0.0.1:3000). The production server listens on the loopback interface. Set `PORT` to choose a different port. Keep `data/schemes` and the installed runtime dependencies alongside the generated `dist` and `dist-server` folders.
+Open [127.0.0.1:3000](http://127.0.0.1:3000). The production server listens on the loopback interface. Set `PORT` to choose a different port. Keep the entire `data/` directory and the installed runtime dependencies alongside the generated `dist` and `dist-server` folders.
 
 ## Using Sethu
 
@@ -65,7 +67,7 @@ The browser handles speech recognition and playback. Some browser and voice comb
 ## How retrieval works
 
 1. [The chat service](src/services/chat.ts) asks `llama3` to detect the input language and translate non-English questions for search. English queries retain the original wording.
-2. [The retriever](src/services/rag.ts) loads each nonempty Markdown file as one document. If the question names a scheme or uses a recognized abbreviation, Sethu selects those summaries directly. Otherwise it uses [Ollama's embedding API](https://docs.ollama.com/api/embed) to embed the documents in a batch, caches the vectors in memory and ranks documents by cosine similarity to the question. It passes at most three matches to the model.
+2. [The retriever](src/services/rag.ts) combines the Markdown guides with the local snapshot. Recognized names and abbreviations select schemes directly. For broader questions, it uses a keyword index of titles, regions, categories, agencies and text to shortlist up to 12 candidates. It ranks those candidates with [Ollama's embedding API](https://docs.ollama.com/api/embed), reuses document vectors in memory and passes up to three matches to the model.
 3. If the embedding model is missing or its output is unusable, Sethu searches titles and document text by keyword. With no matches, it asks for a scheme name. The chat model is still required.
 4. Sethu asks `llama3` to answer from the selected documents and translates the result into the requested language. [The Ollama client](src/services/ai.ts) limits each model call to two minutes.
 
@@ -73,7 +75,7 @@ To add a scheme, put a UTF-8 `.md` file in `data/schemes/` with the scheme name 
 
 ## API and checks
 
-`GET /api/schemes` returns the local library as a `schemes` array. Each item contains `id`, `schemeName` and Markdown `content`. The browser filters the results locally.
+`GET /api/schemes?view=index` returns searchable listings with region and category metadata and the short local guides. The browser filters them locally and shows 25 at a time. `GET /api/schemes/:id` returns one `scheme` including Markdown `content`. `GET /api/schemes` retains the full-library response for existing clients.
 
 `POST /api/chat` can include an optional `schemeId` from the library to scope a follow-up. The server rejects unknown IDs before calling Ollama.
 

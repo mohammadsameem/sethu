@@ -9,6 +9,7 @@ import { useChat } from './useChat';
 import { useSchemes } from './useSchemes';
 import { useSpeech } from './useSpeech';
 import { SchemeLibrary, type LibraryView } from './SchemeLibrary';
+import { SchemeSource } from './SchemeSource';
 import { usePlanner } from './usePlanner';
 
 export default function App() {
@@ -22,7 +23,7 @@ export default function App() {
   const planner = usePlanner();
   const savedCount = catalog.schemes.filter(scheme => planner.savedIds.has(scheme.id)).length;
   const chat = useChat({
-    language, schemes: catalog.schemes, notify: setToastMessage, stopSpeech: speech.stopSpeech,
+    language, byName: catalog.byName, notify: setToastMessage, stopSpeech: speech.stopSpeech,
     readAloud: answer => speech.speak(answer, language, speechRate),
   });
   const { messages, selected, isLoading, failure } = chat;
@@ -148,10 +149,10 @@ export default function App() {
             <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center mb-6 overflow-hidden border border-white/20 shadow-lg">
                <img src="/ss.png" alt="Sethu" className="w-full h-full object-cover" />
             </div>
-            <h2 className="text-2xl font-medium mb-8 text-center text-white">{selected?.schemeName ?? currentUI.greeting}</h2>
+            <h2 className="text-2xl font-medium mb-8 text-center text-white [overflow-wrap:anywhere]">{selected?.schemeName ?? currentUI.greeting}</h2>
             {selected && <p className="text-sm text-amber-200 mb-3">{currentUI.local}</p>}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 w-full">
-              {selected ? readSections(selected.content).map(section => (
+              {selected ? readSections(selected.content ?? '').map(section => (
                 <button key={section.topic} onClick={() => chat.showSection(section)}
                   className="text-start p-4 rounded-xl border border-white/15 hover:bg-white/5 text-sm">
                   {currentUI[section.topic]}
@@ -169,6 +170,11 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-center mt-5 gap-x-3 gap-y-1 text-sm font-medium text-amber-200">
               <button onClick={() => openLibrary()} className="flex items-center gap-2 p-2 hover:underline underline-offset-4">
                 <BookOpen size={17} />{currentUI.browse}
+                {catalog.status === 'ready' && (
+                  <span className="text-xs text-gray-300 tabular-nums" dir="ltr">
+                    {catalog.schemes.length.toLocaleString(LANGUAGE_CODES[language])}
+                  </span>
+                )}
               </button>
               {catalog.schemes.length > 1 && (
                 <button onClick={() => openLibrary(undefined, 'compare')} className="flex items-center gap-2 p-2 hover:underline underline-offset-4">
@@ -210,10 +216,15 @@ export default function App() {
                    ) : (
                      <div className="text-gray-200 text-[15px] leading-7 w-full pt-1">
                         {msg.fromDocument && (
-                          <p className="mb-2 text-xs text-amber-200">{currentUI.local}</p>
+                          <div className="mb-2 space-y-1 text-xs text-amber-200">
+                            <p>{currentUI.local}</p>
+                            {msg.sources?.length === 1 && catalog.byName.has(msg.sources[0]) && (
+                              <SchemeSource scheme={catalog.byName.get(msg.sources[0])} language={language} />
+                            )}
+                          </div>
                         )}
                         <div dir="auto" lang={msg.language && LANGUAGE_CODES[msg.language]}
-                          className="[&>h2]:text-lg [&>h2]:font-semibold [&>h2]:text-white [&>h3]:text-base [&>h3]:font-semibold [&>ul]:list-disc [&>ol]:list-decimal [&>ul]:ps-5 [&>ol]:ps-5 [&>p]:mb-4 [&_a]:underline">
+                          className="[&>h2]:text-lg [&>h2]:font-semibold [&>h2]:text-white [&>h3]:text-base [&>h3]:font-semibold [&>ul]:list-disc [&>ol]:list-decimal [&>ul]:ps-5 [&>ol]:ps-5 [&>p]:mb-4 [&_a]:underline [&_pre]:whitespace-pre-wrap">
                           <ReactMarkdown disallowedElements={['img']}>{msg.content}</ReactMarkdown>
                         </div>
                         {!!msg.sources?.length && (

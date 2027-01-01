@@ -53,7 +53,7 @@ export function Composer({ language, chat, speech, formRef, onOpen }: ComposerPr
           </div>
           {!isLoading && chat.messages.length > 0 && (
             <div className="flex gap-1.5 overflow-x-auto py-1">
-              {readSections(selected.content).map(section => (
+              {readSections(selected.content ?? '').map(section => (
                 <button key={section.topic} title={ui.local} onClick={() => chat.showSection(section)}
                   className="rounded-lg bg-white/5 hover:bg-white/10 text-gray-200 px-3 py-2 text-xs whitespace-nowrap">
                   {ui[section.topic]}

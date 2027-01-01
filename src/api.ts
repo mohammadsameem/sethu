@@ -1,7 +1,7 @@
 import express, { type ErrorRequestHandler } from 'express';
 import { ModelError } from './services/ai';
 import { answerQuestion } from './services/chat';
-import { MAX_MESSAGE_LENGTH, parseLanguage, type Scheme } from './shared';
+import { MAX_MESSAGE_LENGTH, parseLanguage, type Scheme, type SchemeInfo } from './shared';
 import { createRetriever, createSchemeLoader, findLocalMatches, SchemeDataError } from './services/rag';
 
 export function createApi(directory?: string) {
@@ -11,8 +11,23 @@ export function createApi(directory?: string) {
   api.disable('x-powered-by');
   api.use(express.json({ limit: '24kb' }));
 
-  api.get('/schemes', (_req, res) => {
-    res.json({ schemes: getDocuments() });
+  let listings: SchemeInfo[] | undefined;
+  api.get('/schemes', (req, res) => {
+    if (req.query.view !== 'index') {
+      res.json({ schemes: getDocuments() });
+      return;
+    }
+    // Keep the small local summaries searchable in full, fetch imported
+    // documents only when needed for reading, comparison or quick answers.
+    listings ??= getDocuments().map(({ content, ...info }) =>
+      info.slug && !info.localSummary ? info : { ...info, content });
+    res.json({ schemes: listings });
+  });
+
+  api.get('/schemes/:id', (req, res) => {
+    const scheme = getDocuments().find(doc => doc.id === req.params.id);
+    if (!scheme) res.status(404).json({ error: 'Unknown scheme.' });
+    else res.json({ scheme });
   });
 
   api.post('/chat', async (req, res, next) => {
@@ -33,7 +48,7 @@ export function createApi(directory?: string) {
     try {
       // Fail before invoking Ollama if the local summaries are unavailable.
       selected = getDocuments().find(doc => doc.id === schemeId);
-      if (schemeId !== undefined && !selected) {
+      if (schemeId !== undefined && (!selected || selected.directoryOnly)) {
         res.status(400).json({ error: 'Choose a scheme from the local library.' });
         return;
       }

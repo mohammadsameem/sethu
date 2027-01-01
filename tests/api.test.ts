@@ -14,7 +14,9 @@ type ModelCall = {
 
 const chat = (content: string) => Response.json({ message: { content } });
 
-async function setup(t: TestContext, respond: (call: ModelCall) => Response, directory?: string) {
+// Use the hand-written files for deterministic simulated embedding scores.
+// Pass null to exercise the full production library.
+async function setup(t: TestContext, respond: (call: ModelCall) => Response, directory: string | null = 'data/schemes') {
   const calls: ModelCall[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
     const body = JSON.parse(String(options.body));
@@ -23,7 +25,7 @@ async function setup(t: TestContext, respond: (call: ModelCall) => Response, dir
     assert.equal(url, `http://127.0.0.1:11434/api/${endpoint}`);
     return respond(body);
   });
-  const server = createApi(directory).listen(0, '127.0.0.1');
+  const server = createApi(directory ?? undefined).listen(0, '127.0.0.1');
   t.after(() => { server.close(); });
   await once(server, 'listening');
   const address = server.address();
@@ -38,8 +40,30 @@ async function setup(t: TestContext, respond: (call: ModelCall) => Response, dir
     });
     return { status: response.status, data: await response.json() };
   }
-  return { post, calls, library: () => http(`${base}/schemes`) };
+  return { post, calls, library: (path = '') => http(`${base}/schemes${path}`) };
 }
+
+test('the national index loads details by ID and limits chat to the chosen record', async t => {
+  const { library, post, calls } = await setup(t, call =>
+    call.format ? chat('{"detectedLanguage":"English"}') : chat('Answer'), null);
+  const response = await library('?view=index');
+  assert.ok(Number(response.headers.get('content-length')) < 1_500_000);
+  const { schemes } = await response.json();
+  assert.equal(schemes.length, 4695);
+  assert.equal(schemes.find((doc: { id: string }) => doc.id === 'pmjdy').content, undefined);
+  const { scheme } = await (await library('/pmjdy')).json();
+  assert.match(scheme.content, /## Eligibility Criteria/);
+  assert.equal((await library('/made-up-id')).status, 404);
+  assert.equal((await post({ message: 'Apply', schemeId: 'missing-scheme' })).status, 400);
+  assert.equal(calls.length, 0);
+  const reply = await post({ message: 'How do I apply?', schemeId: 'pmjdy' });
+  assert.deepEqual(reply.data.sources, [scheme.schemeName]);
+  assert.match(calls[1].messages[0].content, /Ministry Of Finance/);
+  assert.doesNotMatch(calls[1].messages[0].content, /PM-KISAN/);
+  const changed = await post({ message: 'What about MGNREGA?', schemeId: 'pmjdy' });
+  assert.match(changed.data.sources[0], /Mahatma Gandhi National Rural/);
+  assert.equal(calls.length, 4);
+});
 
 test('the library exposes the local Markdown summaries without model access', async t => {
   const { library, calls } = await setup(t, () => assert.fail('unexpected model call'));
