@@ -1,94 +1,67 @@
-### Sethu
+# Sethu
 
-**An offline-first, voice-enabled assistant that tells users which Indian government welfare schemes they're eligible for — grounded in real scheme documents, running entirely on a local open-source model.**
+Sethu helps people explore Indian government welfare schemes by text or voice. The app searches the local Markdown files in [data/schemes](data/schemes) and uses Ollama to explain the results in plain language.
 
-Built for the awareness gap, not the eligibility gap: millions of people qualify for schemes like PM Kisan, Ayushman Bharat, and Sukanya Samriddhi Yojana, and never find out — because the portal is English-only, the connection isn't reliable, or the answer they need was never going to arrive in a form they could read.
+A community worker or a family using a shared device can ask about documents, benefits and eligibility in their preferred language. The included summaries cover six schemes. They can become outdated, and the model can make mistakes. Check the current rules with the relevant government office or portal before acting on an answer.
 
----
+## Run locally
 
-## Why this exists
+Use Node.js 22.13 or later with npm. Install [Ollama](https://ollama.com/) and check that it is running at `http://127.0.0.1:11434`. From the repository root, download the models and install dependencies once.
 
-Most digital government services assume a smartphone-literate user with steady internet and English comfort. Setu is built for the person that assumption leaves out — the community kiosk with one shared device, the anganwadi worker helping families in their own language, the household with two bars of signal and no patience for a form.
-
-It answers in plain language, in English, Hindi, or Tamil, or any other Indian languages by voice or text — and it works with no internet at all, because the model runs on the same device as the question.
-
----
-
-## How it works
-
-| Stage | What happens |
-|---|---|
-| **Question in** | Typed, or spoken via the browser's Web Speech API (`SpeechRecognition`) |
-| **Language handling** | Non-English questions are translated to English first, so retrieval and reasoning stay consistent |
-| **Retrieval (RAG)** | The question is embedded (`nomic-embed-text`) and matched against a local index built from real scheme documents in `data/schemes/` |
-| **Reasoning** | `llama3`, running locally via Ollama, generates an answer grounded only in the retrieved context — instructed to say when it's unsure rather than guess |
-| **Answer out** | Translated back to the user's selected language if needed, and optionally read aloud (`speechSynthesis`) |
-
-No step in this pipeline calls an external API. No user data — including sensitive details like income or land records typed into a question — leaves the device.
-
----
-
-## Features
-
-- **100% open-source, local AI** — `llama3` for reasoning, `nomic-embed-text` for retrieval, both served by a local Ollama instance. No API keys, no cloud dependency, no per-query cost.
-- **Grounded, not guessed** — every answer is retrieved from real scheme documents before generation, so the assistant can decline to answer rather than invent eligibility rules that could genuinely mislead someone about a government benefit.
-- **Multilingual** — English, Hindi, and Tamil, via a translate-at-the-edges approach: reasoning stays in English internally for consistency, translation happens only on the way in and out.
-- **Voice in, voice out** — on-device browser speech APIs for both transcription and playback, chosen deliberately over heavy local binaries to keep the deployment footprint small.
-- **Deliberately non-generic visual design** — a civic, trustworthy aesthetic rather than the default AI-app look.
-
-
----
-##  Images
-<img width="830" height="690" alt="Screenshot 2026-09-07 230945" src="https://github.com/user-attachments/assets/5df75ed5-d5b4-42c4-9b6f-e3c3b276e45c" />\
-
-<img width="1096" height="789" alt="image" src="https://github.com/user-attachments/assets/e6ee1899-e83d-466a-9d22-5e88d7b3cd7c" />
-
----
-##  Why Setu Stands Out 
-
-- **Absolute Data Privacy**: Users must share sensitive socioeconomic data (income, caste, family size, disabilities) to check eligibility. Because Setu runs 100% locally, **Personally Identifiable Information (PII) never touches a corporate cloud**.
-- **Zero-Cost Scalability (No OPEX)**: NGOs, Common Service Centres (CSCs), and Anganwadi workers operate on shoestring budgets. By eliminating external API dependencies, Setu has **zero per-query cost** and can run indefinitely on commodity hardware.
-- **Anti-Hallucination Architecture**: In civic tech, a wrong AI answer is dangerous. Setu's strict RAG pipeline grounds every response in official documents. It is explicitly prompted to say *"I don't know"* rather than invent a rule that could falsely raise or crush someone's hopes.
-- **Inclusive by Design**: It doesn't assume the user can read English or type on a keyboard. The combination of **Voice-In/Voice-Out** and **Translate-at-the-Edges** multilingual support is built for the next billion users.
-
----
-
-## Setup & running locally
-
-No proprietary API keys required. Everything runs on your machine.
-
-### Prerequisites
-
-1. Install [Ollama](https://ollama.com/) and start the server (defaults to `http://127.0.0.1:11434`).
-2. Pull the two required models:
-   ```bash
-   ollama pull llama3
-   ollama pull nomic-embed-text
-   ```
-
-### Run the app
-
-```bash
-npm install
+```sh
+ollama pull llama3
+ollama pull nomic-embed-text
+npm ci
 npm run dev
 ```
 
-This boots the Express API and the Vite frontend together. Open **http://localhost:3000**.
+Open [localhost:3000](http://localhost:3000). Vite serves the React interface and mounts the Express API at `/api`. The first question may take longer while Ollama loads the models and indexes the scheme files.
 
----
+For a production build, stop the development server and run the following commands from the same directory.
 
-## Architecture
-
-- **Backend:** Node.js + Express
-- **Frontend:** React + Vite
-- **AI integration:** isolated in `src/services/ai.ts`, which makes direct HTTP calls to the local Ollama instance on port `11434` — kept in one module so it's easy to verify no cloud AI calls exist anywhere else in the codebase, and easy to extend later.
-- **Vector index:** built in-memory from `data/schemes/*.md` on backend startup.
-
-```
-setu/
-├── data/schemes/*.md       # Source-of-truth scheme documents (RAG grounding)
-├── src/services/ai.ts      # All Ollama calls — generation + embeddings
-├── src/...                 # React frontend
-└── server/...              # Express API
+```sh
+npm run build
+npm start
 ```
 
+Open [127.0.0.1:3000](http://127.0.0.1:3000). The production server listens on the loopback interface. Set `PORT` to choose a different port. Keep `data/schemes` and the installed runtime dependencies alongside the generated `dist` and `dist-server` folders.
+
+## Using Sethu
+
+- Choose English, Hindi, Bengali, Telugu, Marathi, Tamil, Urdu, Gujarati, Kannada, Malayalam, Punjabi or Odia. Translation quality depends on the local model.
+- Type a question, select an example or use the microphone. Press Shift+Enter for a new line. Each question stands alone, so include the scheme name in follow-up questions.
+- Expand **Documents consulted** to see which local summaries the model received. This list shows the context provided to the model. It does not verify every statement in the answer.
+- Select **Read aloud** to hear a typed answer. Voice questions trigger automatic playback. Available voices depend on the browser and operating system.
+
+### Privacy and shared devices
+
+After setup, typed chat uses the local server and Ollama and can run offline. The browser saves the conversation in local storage when available. Use **Clear Chat** before handing over a shared device. This clears the local conversation, cancels the current request and stops speech.
+
+The browser handles speech recognition and playback. Some browser and voice combinations use online services. For offline use or sensitive questions, type the question and skip audio playback. Avoid entering personal identifiers.
+
+## How retrieval works
+
+1. [The chat service](src/services/chat.ts) asks `llama3` to detect the input language and translate non-English questions for search. English queries retain the original wording.
+2. [The retriever](src/services/rag.ts) loads each nonempty Markdown file as one document. It uses [Ollama's embedding API](https://docs.ollama.com/api/embed) to embed the documents in a batch, caches the vectors in memory and ranks documents by cosine similarity to the question. It passes at most three matches to the model.
+3. If the embedding model is missing or its output is unusable, Sethu searches titles and document text by keyword. With no matches, it asks for a scheme name. The chat model is still required.
+4. Sethu asks `llama3` to answer from the selected documents and translates the result into the requested language. [The Ollama client](src/services/ai.ts) limits each model call to two minutes.
+
+To add a scheme, put a UTF-8 `.md` file in `data/schemes/` with the scheme name as a first-level heading. Restart Sethu after adding or editing documents to refresh the in-memory index.
+
+## API and checks
+
+`POST /api/chat` accepts a JSON object containing a nonblank `message` of up to 2,000 characters. The optional `language` can be a supported name or code such as `Hindi`, `hi` or `hi-IN`. Omit it to use the detected language. Responses include `answer`, `sources`, `chunksRetrieved`, `detectedLanguage` and `targetLanguage`.
+
+```sh
+npm test
+npm run lint
+npm run build
+```
+
+The tests use the local scheme files, a temporary HTTP server and simulated Ollama responses. They run without a model download. The lint command runs strict TypeScript checks.
+
+## Screenshots
+
+<img width="830" height="690" alt="Sethu chat interface" src="https://github.com/user-attachments/assets/5df75ed5-d5b4-42c4-9b6f-e3c3b276e45c" />
+
+<img width="1096" height="789" alt="Sethu conversation" src="https://github.com/user-attachments/assets/e6ee1899-e83d-466a-9d22-5e88d7b3cd7c" />

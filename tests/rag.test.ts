@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ModelError } from '../src/services/ai';
+import { createRetriever, SchemeDataError } from '../src/services/rag';
+
+test('concurrent questions share one index, rank independently, and respect topK', async () => {
+  let builds = 0;
+  const retrieve = createRetriever(undefined, async inputs => {
+    if (inputs[0].startsWith('search_document: ')) {
+      builds++;
+      return inputs.map(text => {
+        if (text.includes('# Pradhan Mantri Kisan')) return [1, 0];
+        if (text.includes('# Ayushman Bharat')) return [0, 1];
+        if (text.includes('# National Scholarship')) return [0.6, 0.8];
+        return [-1, 0];
+      });
+    }
+    assert.equal(inputs.length, 1);
+    return inputs[0] === 'search_query: farming' ? [[1, 0]] : [[0, 1]];
+  });
+
+  const [farms, health] = await Promise.all([retrieve('farming', 1), retrieve('hospitals', 2)]);
+  assert.deepEqual(farms.map(doc => doc.id), ['pm-kisan']);
+  assert.deepEqual(health.map(doc => doc.id), ['ayushman-bharat', 'national-scholarship']);
+  assert.equal(builds, 1);
+});
+
+test('empty queries and invalid limits avoid model and file access', async () => {
+  const retrieve = createRetriever('missing');
+  for (const limit of [0, -1, 0.5, NaN]) assert.deepEqual(await retrieve('test', limit), []);
+  assert.deepEqual(await retrieve('   '), []);
+  await assert.rejects(retrieve('valid question'), SchemeDataError);
+});
+
+test('missing embeddings fall back to scheme keywords without padding unrelated results', async () => {
+  const retrieve = createRetriever(undefined, async () => { throw new ModelError('offline'); });
+  const cases = [
+    ['Am I eligible for PM Kisan?', 'pm-kisan'],
+    ['What documents do I need for Ayushman Bharat?', 'ayushman-bharat'],
+    ['Sukanya Samriddhi Yojana', 'sukanya-samriddhi'],
+    ['Can I apply for PM Awas Yojana if I already own a house?', 'pm-awas-yojana'],
+    ['LPG connection', 'pm-ujjwala'],
+    ['scholarship', 'national-scholarship'],
+  ];
+  for (const [question, expected] of cases) {
+    assert.equal((await retrieve(question))[0]?.id, expected, question);
+  }
+  assert.deepEqual(await retrieve('What is the weather?'), []);
+  assert.equal((await retrieve('LPG')).length, 1);
+});
+
+test('a transient index failure is retried on the next request', async () => {
+  let attempts = 0;
+  const retrieve = createRetriever(undefined, async inputs => {
+    if (++attempts === 1) throw new ModelError('offline');
+    return inputs.map(text => text.includes('PM-KISAN') || text.startsWith('search_query:') ? [1] : [-1]);
+  });
+  assert.deepEqual(await retrieve('synonym'), []);
+  assert.equal((await retrieve('synonym'))[0].id, 'pm-kisan');
+  assert.equal(attempts, 3);
+});
+
+test('cancellation does not silently turn into a keyword search', async () => {
+  const controller = new AbortController();
+  const retrieve = createRetriever(undefined, async inputs => {
+    controller.abort();
+    return inputs.map(() => [1]);
+  });
+  await assert.rejects(retrieve('PM Kisan', 3, controller.signal), { name: 'AbortError' });
+});

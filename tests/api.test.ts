@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { test, type TestContext } from 'node:test';
+import { createApi } from '../src/api';
+
+const http = globalThis.fetch;
+
+type ModelCall = {
+  model: string;
+  messages: { role: string; content: string }[];
+  format?: string;
+  input: string[];
+};
+
+const chat = (content: string) => Response.json({ message: { content } });
+
+async function setup(t: TestContext, respond: (call: ModelCall) => Response) {
+  const calls: ModelCall[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body));
+    calls.push(body);
+    const endpoint = body.model === 'llama3' ? 'chat' : 'embed';
+    assert.equal(url, `http://127.0.0.1:11434/api/${endpoint}`);
+    return respond(body);
+  });
+  const server = createApi().listen(0, '127.0.0.1');
+  t.after(() => { server.close(); });
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const endpoint = `http://127.0.0.1:${address.port}/chat`;
+
+  async function post(body: unknown) {
+    const response = await http(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+    return { status: response.status, data: await response.json() };
+  }
+  return { post, calls };
+}
+
+test('invalid chat requests are rejected as JSON before invoking Ollama', async t => {
+  const { post, calls } = await setup(t, () => chat('unexpected'));
+  for (const body of ['{', {}, { message: 7 }, { message: '   ' }, { message: 'x'.repeat(2001) },
+    { message: 'hello', language: [] }, { message: 'hello', language: 'made-up' }]) {
+    const { status, data } = await post(body);
+    assert.equal(status, 400);
+    assert.equal(typeof data.error, 'string');
+  }
+  assert.equal((await post({ message: 'x'.repeat(25000) })).status, 413);
+  assert.equal(calls.length, 0);
+});
+
+test('a translated query retrieves only ranked sources and answers in the selected language', async t => {
+  const { post, calls } = await setup(t, call => {
+    if (call.format === 'json') return chat('{"detectedLanguage":"Hindi","englishQuery":"farm support"}');
+    if (call.model === 'nomic-embed-text') {
+      return Response.json({
+        embeddings: call.input.map(text => text.includes('PM-KISAN') || text.startsWith('search_query:') ? [1] : [-1]),
+      });
+    }
+    return chat(call.messages[0].content.startsWith('Translate') ? 'பதில்' : 'English answer');
+  });
+  const { status, data } = await post({ message: 'किसान', language: 'ta-IN' });
+  assert.equal(status, 200);
+  assert.deepEqual(data, {
+    answer: 'பதில்', chunksRetrieved: 1, sources: ['Pradhan Mantri Kisan Samman Nidhi (PM-KISAN)'],
+    detectedLanguage: 'Hindi', targetLanguage: 'Tamil',
+  });
+  assert.deepEqual(calls[2].input, ['search_query: farm support']);
+  assert.match(calls[3].messages[0].content, /PM-KISAN/);
+  assert.doesNotMatch(calls[3].messages[0].content, /Ayushman/);
+  assert.equal(calls[3].messages[1].content, 'farm support');
+  assert.match(calls[4].messages[0].content, /Tamil/);
+  assert.equal(calls[4].messages[1].content, 'English answer');
+});
+
+test('malformed language JSON and bad embeddings preserve the original question and use local keywords', async t => {
+  const { post, calls } = await setup(t, call => {
+    if (call.format === 'json') return chat('invalid JSON');
+    if (call.input) return Response.json({ embeddings: [[]] });
+    return chat('Success');
+  });
+  const { data } = await post({ message: '  LPG  ', language: 'en' });
+  assert.equal(data.answer, 'Success');
+  assert.equal(data.chunksRetrieved, 1);
+  assert.match(data.sources[0], /Ujjwala/);
+  assert.equal(calls[2].messages[1].content, 'LPG');
+  assert.equal(calls.length, 3);
+});
+
+test('no matching documents means no ungrounded generation', async t => {
+  const { post, calls } = await setup(t, call => call.format
+    ? chat('{"detectedLanguage":"English","englishQuery":"PM-KISAN"}')
+    : new Response(null, { status: 404 }));
+  const { data } = await post({ message: 'weather' });
+  assert.equal(data.chunksRetrieved, 0);
+  assert.deepEqual(data.sources, []);
+  assert.match(data.answer, /could not match/);
+  assert.equal(calls.length, 2);
+});
+
+test('omitting the target language uses the detected language and tolerates fenced JSON', async t => {
+  const { post, calls } = await setup(t, call => {
+    if (call.format) return chat('```json\n{"detectedLanguage":"hi","englishQuery":"LPG"}\n```');
+    if (call.input) return new Response(null, { status: 404 });
+    return chat(call.messages[0].content.startsWith('Translate') ? 'जवाब' : 'Answer');
+  });
+  const { data } = await post({ message: 'गैस कनेक्शन' });
+  assert.equal(data.targetLanguage, 'Hindi');
+  assert.equal(data.answer, 'जवाब');
+  assert.match(calls[3].messages[0].content, /Hindi/);
+});
+
+test('a change in embedding dimensions falls back safely and triggers a fresh index', async t => {
+  let builds = 0;
+  const { post } = await setup(t, call => {
+    if (call.format) return chat('{"detectedLanguage":"English"}');
+    if (!call.input) return chat('Answer');
+    if (call.input[0].startsWith('search_query:')) return Response.json({ embeddings: [[1, 0]] });
+    builds++;
+    return Response.json({
+      embeddings: call.input.map(text => builds === 1 ? [1] : text.includes('PM-KISAN') ? [1, 0] : [-1, 0]),
+    });
+  });
+  assert.match((await post({ message: 'LPG' })).data.sources[0], /Ujjwala/);
+  assert.match((await post({ message: 'farming' })).data.sources[0], /KISAN/);
+  assert.equal(builds, 2);
+});
+
+test('model failures use stable status codes without exposing error details', async t => {
+  const results = [
+    () => new Response('private error', { status: 429 }),
+    () => new Response('private error', { status: 404 }),
+    () => chat('  '),
+    () => { throw new Error('private error'); },
+  ];
+  const { post } = await setup(t, () => results.shift()!());
+  for (const expected of [429, 503, 502, 503]) {
+    const { status, data } = await post({ message: 'hello' });
+    assert.equal(status, expected);
+    assert.doesNotMatch(data.error, /private error/);
+  }
+});
