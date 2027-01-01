@@ -1,16 +1,11 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { normalizeWords, type Scheme } from '../shared';
 import { embedTexts, ModelError } from './ai';
-
-export interface Chunk {
-  id: string;
-  schemeName: string;
-  content: string;
-}
 
 export class SchemeDataError extends Error {}
 
-function loadSchemes(directory: string): Chunk[] {
+function loadSchemes(directory: string): Scheme[] {
   const files = readdirSync(directory, { withFileTypes: true })
     .filter(file => file.isFile() && file.name.endsWith('.md'))
     .map(file => file.name)
@@ -24,13 +19,41 @@ function loadSchemes(directory: string): Chunk[] {
   }).filter(doc => doc.content);
 }
 
+export function createSchemeLoader(directory = path.resolve('data/schemes')) {
+  let documents: Scheme[] | undefined;
+  return function getDocuments() {
+    if (documents?.length) return documents;
+    try {
+      documents = loadSchemes(directory);
+    } catch {
+      throw new SchemeDataError('Cannot read data/schemes. Check the local scheme files.');
+    }
+    if (!documents.length) throw new SchemeDataError('No scheme documents found in data/schemes.');
+    return documents;
+  };
+}
+
+// Only match whole names and abbreviations from filenames and headings. A
+// reference to PM Awas in another scheme's eligibility rules is not its title.
+function namedSchemes(documents: Scheme[], query: string) {
+  const question = ` ${normalizeWords(query)} `;
+  return documents.filter(({ id, schemeName }) => {
+    const aliases = [id, id.replace(/-yojana$/, ''), schemeName.split(' (')[0]];
+    for (const match of schemeName.matchAll(/\(([A-Z][A-Z-]{2,})\)/g)) aliases.push(match[1]);
+    return aliases.some(alias => {
+      const name = normalizeWords(alias);
+      return name && (question.includes(` ${name} `) || question.includes(` ${name.replaceAll(' ', '')} `));
+    });
+  });
+}
+
 function terms(text: string) {
-  return new Set(text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []);
+  return new Set(normalizeWords(text).split(' '));
 }
 
 const commonWords = terms('the and for from with how what which why who where can are does have has will about this that you');
 
-function keywordMatches(documents: Chunk[], query: string) {
+function keywordMatches(documents: Scheme[], query: string) {
   const words = [...terms(query)].filter(word => word.length > 2 && !commonWords.has(word));
   const index = documents.map(doc => ({
     doc,
@@ -51,20 +74,21 @@ function keywordMatches(documents: Chunk[], query: string) {
   })).filter(item => item.score > 0);
 }
 
-export function createRetriever(directory = path.resolve('data/schemes'), embed = embedTexts) {
-  let documents: Chunk[] | undefined;
+export function findLocalMatches(documents: Scheme[], query: string) {
+  const named = namedSchemes(documents, query);
+  if (named.length) return named;
+  return keywordMatches(documents, query).sort((a, b) => b.score - a.score).map(item => item.doc);
+}
+
+export function createRetriever(getDocuments = createSchemeLoader(), embed = embedTexts) {
   let index: Promise<number[][]> | undefined;
 
-  return async function retrieveRelevantChunks(query: string, topK = 3, signal?: AbortSignal): Promise<Chunk[]> {
+  return async function retrieveRelevantChunks(query: string, topK = 3, signal?: AbortSignal): Promise<Scheme[]> {
     if (!query.trim() || !Number.isInteger(topK) || topK <= 0) return [];
-    if (!documents?.length) {
-      try {
-        documents = loadSchemes(directory);
-      } catch {
-        throw new SchemeDataError('Cannot read data/schemes. Check the local scheme files.');
-      }
-      if (!documents.length) throw new SchemeDataError('No scheme documents found in data/schemes.');
-    }
+    signal?.throwIfAborted();
+    const documents = getDocuments();
+    const named = namedSchemes(documents, query);
+    if (named.length) return named.slice(0, topK);
 
     let ranked;
     try {

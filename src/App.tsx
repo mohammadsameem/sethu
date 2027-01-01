@@ -1,15 +1,18 @@
 import { useState, useRef, useEffect } from 'react';
-import { Mic, Send, Volume2, User, AlertCircle, X, Trash2 } from 'lucide-react';
+import { Mic, Send, Volume2, User, AlertCircle, X, Trash2, BookOpen, RotateCcw, Square } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { isSourceList, loadHistory, saveHistory, type Message } from './history';
 import { UI_TRANSLATIONS } from './languages';
 import { LANGUAGE_CODES, MAX_MESSAGE_LENGTH, type Language } from './shared';
 import { useSpeech } from './useSpeech';
+import { SchemeLibrary } from './SchemeLibrary';
 
 export default function App() {
   const [messages, setMessages] = useState<Message[]>(loadHistory);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [failure, setFailure] = useState<{ message: string; matches: string[] } | null>(null);
+  const [library, setLibrary] = useState<{ source?: string } | null>(null);
   const [language, setLanguage] = useState<Language>('English');
   const [speechRate, setSpeechRate] = useState(1);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -18,9 +21,13 @@ export default function App() {
   const clearDialog = useRef<HTMLDialogElement>(null);
   const request = useRef<AbortController | null>(null);
   const currentUI = UI_TRANSLATIONS[language];
+  const lastMessage = messages.at(-1);
 
   useEffect(() => {
     if (messages.length) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, isLoading]);
+
+  useEffect(() => {
     try {
       saveHistory(messages);
     } catch {
@@ -36,7 +43,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toastMessage]);
 
-  async function handleSend(text: string, readAloud = false) {
+  async function handleSend(text: string, { readAloud = false, retry = false } = {}) {
     const message = text.trim();
     if (!message || request.current) return;
     if (message.length > MAX_MESSAGE_LENGTH) {
@@ -47,8 +54,11 @@ export default function App() {
     stopSpeech();
     const controller = new AbortController();
     request.current = controller;
-    setMessages(prev => [...prev, { role: 'user', content: message, language }]);
-    setInput('');
+    setFailure(null);
+    if (!retry) {
+      setMessages(prev => [...prev, { role: 'user', content: message, language }]);
+      setInput('');
+    }
     setIsLoading(true);
 
     try {
@@ -67,11 +77,11 @@ export default function App() {
         if (readAloud) speak(data.answer, language, speechRate);
       } else {
         const error = typeof data?.error === 'string' ? data.error : 'Could not answer. Please try again.';
-        setMessages(prev => [...prev, { role: 'assistant', content: error }]);
+        setFailure({ message: error, matches: isSourceList(data?.matches) ? data.matches : [] });
       }
     } catch {
       if (!controller.signal.aborted) {
-        setMessages(prev => [...prev, { role: 'assistant', content: 'Network error. Please try again later.' }]);
+        setFailure({ message: 'Could not reach Sethu. Check that the local server is running.', matches: [] });
       }
     } finally {
       if (request.current === controller) {
@@ -81,26 +91,57 @@ export default function App() {
     }
   }
 
-  function confirmClearChat() {
+  function cancelRequest() {
     request.current?.abort();
     request.current = null;
     stopSpeech();
     setIsLoading(false);
+    setFailure(null);
+  }
+
+  function confirmClearChat() {
+    cancelRequest();
     setInput('');
     setMessages([]);
     setToastMessage(null);
     clearDialog.current?.close();
   }
 
+  function openLibrary(source?: string) {
+    stopSpeech();
+    setLibrary({ source });
+  }
+
+  function documentLinks(names: string[]) {
+    return (
+      <ul className="mt-2 space-y-2 text-sm" lang="en" dir="ltr">
+        {names.map((name, index) => (
+          <li key={index}>
+            <button onClick={() => openLibrary(name)} className="inline-flex items-start gap-2 text-left text-gray-300 hover:text-amber-200 underline decoration-white/25 underline-offset-4">
+              <BookOpen size={15} className="mt-1 shrink-0" />{name}
+            </button>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
   return (
     <div className="flex flex-col h-dvh bg-[#212121] text-gray-100 font-sans selection:bg-gray-700 relative">
-      <header className="flex items-center justify-between px-4 py-3 bg-[#212121] sticky top-0 z-10">
+      <header className="flex items-center justify-between px-2 min-[360px]:px-4 py-3 bg-[#212121] sticky top-0 z-10">
         <div className="flex items-center gap-2 select-none">
           <img src="/ss.png" alt="Sethu" className="w-8 h-8 rounded-full border border-white/20 object-cover" />
-          <span className="hidden min-[400px]:inline font-semibold text-lg">Sethu</span>
+          <span className="hidden min-[440px]:inline font-semibold text-lg">Sethu</span>
         </div>
 
-        <div className="flex items-center gap-2 max-w-full overflow-hidden">
+        <div className="flex items-center gap-1 min-[360px]:gap-2">
+          {messages.length > 0 && (
+            <button onClick={() => openLibrary()} title={currentUI.browse} aria-label={currentUI.browse}
+              className="flex items-center gap-2 p-2 rounded-lg bg-[#2f2f2f] text-gray-300 hover:text-white hover:bg-[#383838]">
+              <BookOpen size={16} />
+              <span className="hidden md:inline text-sm">{currentUI.browse}</span>
+            </button>
+          )}
           <button
             onClick={() => clearDialog.current?.showModal()}
             className="text-xs font-medium text-gray-400 hover:text-white bg-[#2f2f2f] hover:bg-[#383838] p-2 rounded-lg transition-colors flex items-center justify-center"
@@ -174,6 +215,9 @@ export default function App() {
                 </button>
               ))}
             </div>
+            <button onClick={() => openLibrary()} className="flex items-center gap-2 mt-5 p-2 text-sm font-medium text-amber-200 hover:text-amber-100 hover:underline underline-offset-4">
+              <BookOpen size={17} /> {currentUI.browse}
+            </button>
           </div>
         )}
 
@@ -208,9 +252,7 @@ export default function App() {
                         {!!msg.sources?.length && (
                           <details className="mt-3 text-sm text-gray-400">
                             <summary className="cursor-pointer hover:text-white">{currentUI.sources} ({msg.sources.length})</summary>
-                            <ul className="mt-2 list-disc pl-5 space-y-1" lang="en">
-                              {msg.sources.map((source, i) => <li key={i}>{source}</li>)}
-                            </ul>
+                            {documentLinks(msg.sources)}
                           </details>
                         )}
                         <div className="flex mt-3">
@@ -228,6 +270,31 @@ export default function App() {
               </div>
             </div>
           ))}
+
+          {!isLoading && lastMessage?.role === 'user' && (
+            <div className="w-full max-w-3xl mx-auto px-4 pb-4 text-sm">
+              {failure && (
+                <>
+                  <p role="alert" className="text-amber-200 mb-3">{failure.message}</p>
+                  {!!failure.matches.length && (
+                    <div className="mb-4">
+                      <p className="text-gray-400">{currentUI.matches}</p>
+                      {documentLinks(failure.matches)}
+                    </div>
+                  )}
+                </>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button onClick={() => handleSend(lastMessage.content, { retry: true })}
+                  className="flex gap-2 items-center px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15">
+                  <RotateCcw size={15} />{currentUI.retry}
+                </button>
+                <button onClick={() => openLibrary()} className="flex gap-2 items-center px-3 py-2 hover:underline">
+                  <BookOpen size={15} />{currentUI.browse}
+                </button>
+              </div>
+            </div>
+          )}
 
           {isLoading && (
             <div className="w-full px-4 py-6 flex justify-center">
@@ -258,7 +325,7 @@ export default function App() {
           >
             <button
               type="button"
-              onClick={() => toggleListen(language, text => handleSend(text, true))}
+              onClick={() => toggleListen(language, text => handleSend(text, { readAloud: true }))}
               disabled={isLoading}
               aria-pressed={isListening}
               className={`p-2 rounded-full flex-shrink-0 transition-all mb-0.5 ${isListening ? 'bg-red-500 text-white animate-pulse' : 'text-gray-400 hover:text-white'}`}
@@ -286,20 +353,30 @@ export default function App() {
               disabled={isLoading}
             />
 
-            <button
-              type="submit"
-              aria-label="Send message"
-              disabled={!input.trim() || isLoading}
-              className="p-1.5 mb-1 rounded-full bg-white text-[#212121] hover:bg-gray-200 disabled:opacity-30 disabled:bg-[#424242] disabled:text-gray-500 transition-colors flex-shrink-0 mr-0.5"
-            >
-              <Send size={18} />
-            </button>
+            {isLoading ? (
+              <button key="stop" type="button" title={currentUI.stop} aria-label={currentUI.stop} onClick={cancelRequest}
+                className="p-2 mb-1 rounded-full bg-white text-[#212121] hover:bg-gray-200">
+                <Square size={15} fill="currentColor" />
+              </button>
+            ) : (
+              <button
+                key="send"
+                type="submit"
+                aria-label="Send message"
+                disabled={!input.trim()}
+                className="p-1.5 mb-1 rounded-full bg-white text-[#212121] hover:bg-gray-200 disabled:opacity-30 disabled:bg-[#424242] disabled:text-gray-500 transition-colors flex-shrink-0 mr-0.5"
+              >
+                <Send size={18} />
+              </button>
+            )}
           </form>
           <div lang={LANGUAGE_CODES[language]} dir="auto" className="text-center mt-3 text-xs text-gray-400">
             {currentUI.disclaimer}
           </div>
         </div>
       </div>
+
+      {library && <SchemeLibrary language={language} source={library.source} onClose={() => setLibrary(null)} />}
 
       <dialog ref={clearDialog} aria-labelledby="clear-title"
         className="m-auto bg-[#2f2f2f] text-white rounded-2xl p-6 max-w-sm shadow-2xl border border-white/10 backdrop:bg-black/60 backdrop:backdrop-blur-sm">

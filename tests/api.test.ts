@@ -14,7 +14,7 @@ type ModelCall = {
 
 const chat = (content: string) => Response.json({ message: { content } });
 
-async function setup(t: TestContext, respond: (call: ModelCall) => Response) {
+async function setup(t: TestContext, respond: (call: ModelCall) => Response, directory?: string) {
   const calls: ModelCall[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
     const body = JSON.parse(String(options.body));
@@ -23,23 +23,58 @@ async function setup(t: TestContext, respond: (call: ModelCall) => Response) {
     assert.equal(url, `http://127.0.0.1:11434/api/${endpoint}`);
     return respond(body);
   });
-  const server = createApi().listen(0, '127.0.0.1');
+  const server = createApi(directory).listen(0, '127.0.0.1');
   t.after(() => { server.close(); });
   await once(server, 'listening');
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
-  const endpoint = `http://127.0.0.1:${address.port}/chat`;
+  const base = `http://127.0.0.1:${address.port}`;
 
   async function post(body: unknown) {
-    const response = await http(endpoint, {
+    const response = await http(`${base}/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: typeof body === 'string' ? body : JSON.stringify(body),
     });
     return { status: response.status, data: await response.json() };
   }
-  return { post, calls };
+  return { post, calls, library: () => http(`${base}/schemes`) };
 }
+
+test('the library exposes the local Markdown summaries without model access', async t => {
+  const { library, calls } = await setup(t, () => assert.fail('unexpected model call'));
+  const response = await library();
+  assert.equal(response.status, 200);
+  const { schemes } = await response.json();
+  assert.ok(Array.isArray(schemes));
+  const scheme = schemes.find(doc => doc.id === 'pm-kisan');
+  assert.match(scheme.schemeName, /PM-KISAN/);
+  assert.match(scheme.content, /## Required Documents/);
+  assert.deepEqual(Object.keys(scheme).sort(), ['content', 'id', 'schemeName']);
+  assert.equal(calls.length, 0);
+});
+
+test('model errors offer local matches separately from generated answers', async t => {
+  const { post, calls } = await setup(t, () => { throw new Error('offline'); });
+  const { status, data } = await post({ message: 'Am I eligible for PM Awas Yojana?' });
+  assert.equal(status, 503);
+  assert.deepEqual(data.matches, ['Pradhan Mantri Awas Yojana (PMAY)']);
+  assert.equal(data.answer, undefined);
+  assert.equal(data.sources, undefined);
+  assert.match((await post({ message: 'LPG connection' })).data.matches[0], /Ujjwala/);
+  assert.deepEqual((await post({ message: 'weather' })).data.matches, []);
+  assert.equal(calls.length, 3);
+});
+
+test('missing scheme files fail consistently before calling the model', async t => {
+  const { library, post, calls } = await setup(t, () => assert.fail('unexpected model call'), 'missing-schemes');
+  const response = await library();
+  const result = await post({ message: 'PMAY' });
+  assert.equal(response.status, 503);
+  assert.equal(result.status, 503);
+  assert.deepEqual(await response.json(), result.data);
+  assert.equal(calls.length, 0);
+});
 
 test('invalid chat requests are rejected as JSON before invoking Ollama', async t => {
   const { post, calls } = await setup(t, () => chat('unexpected'));

@@ -1,7 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { filterSchemes } from '../src/shared';
 import { ModelError } from '../src/services/ai';
-import { createRetriever, SchemeDataError } from '../src/services/rag';
+import { createRetriever, createSchemeLoader, SchemeDataError } from '../src/services/rag';
+
+test('library search accepts partial words, acronyms and multiple terms in any order', () => {
+  const docs = createSchemeLoader()();
+  assert.deepEqual(filterSchemes(docs, '   '), docs);
+  for (const [query, expected] of [
+    ['  PMKISAN ', 'pm-kisan'],
+    ['KISAN pm', 'pm-kisan'],
+    ['lpg wom', 'pm-ujjwala'],
+    ['pmjay', 'ayushman-bharat'],
+  ]) {
+    assert.deepEqual(filterSchemes(docs, query).map(doc => doc.id), [expected]);
+  }
+  assert.deepEqual(filterSchemes(docs, 'lpg scholarship'), []);
+});
 
 test('concurrent questions share one index, rank independently, and respect topK', async () => {
   let builds = 0;
@@ -26,7 +41,7 @@ test('concurrent questions share one index, rank independently, and respect topK
 });
 
 test('empty queries and invalid limits avoid model and file access', async () => {
-  const retrieve = createRetriever('missing');
+  const retrieve = createRetriever(createSchemeLoader('missing'));
   for (const limit of [0, -1, 0.5, NaN]) assert.deepEqual(await retrieve('test', limit), []);
   assert.deepEqual(await retrieve('   '), []);
   await assert.rejects(retrieve('valid question'), SchemeDataError);
@@ -66,5 +81,21 @@ test('cancellation does not silently turn into a keyword search', async () => {
     controller.abort();
     return inputs.map(() => [1]);
   });
+  await assert.rejects(retrieve('farming', 3, controller.signal), { name: 'AbortError' });
   await assert.rejects(retrieve('PM Kisan', 3, controller.signal), { name: 'AbortError' });
+});
+
+test('exact names and acronyms bypass embedding calls and keep comparisons in scope', async () => {
+  const retrieve = createRetriever(undefined, async () => assert.fail('unexpected model call'));
+  for (const [query, id] of [
+    ['Can I apply for PM Awas?', 'pm-awas-yojana'],
+    ['PMKISAN eligibility', 'pm-kisan'],
+    ['What is PM-JAY?', 'ayushman-bharat'],
+    ['SSY account', 'sukanya-samriddhi'],
+  ]) {
+    assert.deepEqual((await retrieve(query)).map(doc => doc.id), [id]);
+  }
+  const comparison = await retrieve('Compare PMUY with PM-KISAN');
+  assert.deepEqual(comparison.map(doc => doc.id), ['pm-kisan', 'pm-ujjwala']);
+  assert.equal((await retrieve('Compare PMUY with PM-KISAN', 1)).length, 1);
 });
