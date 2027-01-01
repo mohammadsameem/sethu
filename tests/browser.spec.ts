@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { after, before, test, type TestContext } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { createServer, type ViteDevServer } from 'vite';
@@ -126,4 +127,91 @@ test('a single offline match makes the local sections available in a translated 
   assert.equal(await page.getByRole('alert').count(), 0);
   assert.equal(calls, 1);
   assert.ok(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth));
+});
+
+test('bookmark, checklist and download work offline and can be cleared on shared devices', async t => {
+  const page = await openApp(t, 360);
+  const dialog = page.getByRole('dialog');
+  const chatRequests: string[] = [];
+  await page.route('**/api/chat', route => {
+    chatRequests.push(route.request().url());
+    return route.abort();
+  });
+  await page.getByRole('button', { name: 'Browse schemes' }).click();
+  await dialog.getByRole('searchbox').fill('pmkisan');
+  await dialog.getByTitle('Save scheme').click();
+  await dialog.getByText(scheme, { exact: true }).click();
+  await dialog.getByRole('button', { name: /Checklist/ }).click();
+  const first = dialog.getByRole('checkbox', { name: 'Aadhaar Card' });
+  await first.check();
+  await dialog.getByText('1 / 4').waitFor();
+  await page.reload();
+  await page.getByRole('button', { name: 'Saved (1)' }).click();
+  assert.equal(await dialog.getByRole('listitem').count(), 1);
+  await dialog.getByText(scheme, { exact: true }).click();
+  await dialog.getByRole('button', { name: /Checklist/ }).click();
+  assert.ok(await first.isChecked());
+
+  const downloading = page.waitForEvent('download');
+  await dialog.getByRole('link', { name: 'Download checklist' }).click();
+  const file = await downloading;
+  assert.equal(file.suggestedFilename(), 'sethu-pm-kisan-checklist.txt');
+  const contents = await readFile(await file.path(), 'utf8');
+  assert.match(contents, /\[x\] Aadhaar Card/);
+  assert.match(contents, /\[ \] Bank Account Details/);
+  assert.match(contents, /How to Apply/);
+
+  await dialog.getByRole('button', { name: 'Reset checklist' }).click();
+  assert.equal(await first.isChecked(), false);
+  await first.check();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByTitle('Clear Chat').click();
+  await dialog.getByRole('button', { name: 'Clear Chat' }).click();
+  await page.getByRole('button', { name: 'Saved (1)' }).waitFor();
+  await page.getByTitle('Clear Chat').click();
+  await dialog.getByRole('checkbox').check();
+  await dialog.getByRole('button', { name: 'Clear Chat' }).click();
+  assert.equal(await page.evaluate(() => localStorage.getItem('sethu_planner_v1')), null);
+  assert.deepEqual(chatRequests, []);
+});
+
+test('comparison selects distinct schemes and displays matching source sections on small screens', async t => {
+  const page = await openApp(t, 1024);
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const left = dialog.getByLabel('Compare 1');
+  const right = dialog.getByLabel('Compare 2');
+  await left.selectOption('pm-kisan');
+  await right.selectOption('pm-ujjwala');
+  assert.ok(await right.locator('option[value="pm-kisan"]').isDisabled());
+  await dialog.getByRole('button', { name: 'Documents', exact: true }).click();
+  const panels = dialog.getByRole('article');
+  assert.equal(await panels.count(), 2);
+  assert.match(await panels.first().innerText(), /Land Ownership Records/);
+  assert.match(await panels.last().innerText(), /Passport size photograph/);
+  await page.setViewportSize({ width: 320, height: 640 });
+  assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth));
+  await dialog.getByRole('button', { name: 'How to apply' }).click();
+  assert.match(await panels.first().innerText(), /Farmer Corner/);
+  assert.match(await panels.last().innerText(), /LPG distributor/);
+});
+
+test('planner works in memory and warns users when browser storage is blocked', async t => {
+  const page = await openApp(t, 375);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('Storage disabled', 'SecurityError'); },
+    });
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Browse schemes' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('searchbox').fill('pmkisan');
+  await dialog.getByTitle('Save scheme').click();
+  await dialog.getByRole('alert').filter({ hasText: /storage is unavailable/ }).waitFor();
+  await dialog.getByRole('button', { name: 'Saved (1)' }).click();
+  await dialog.getByText(scheme, { exact: true }).click();
+  await dialog.getByRole('button', { name: /Checklist/ }).click();
+  await dialog.getByRole('checkbox').first().check();
+  await dialog.getByText('1 / 4').waitFor();
 });

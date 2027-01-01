@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Volume2, User, AlertCircle, X, Trash2, BookOpen, RotateCcw, Square } from 'lucide-react';
+import { Volume2, User, AlertCircle, X, Trash2, BookOpen, Bookmark, Columns2, RotateCcw, Square } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { Composer } from './Composer';
 import { UI_TRANSLATIONS } from './languages';
@@ -8,15 +8,19 @@ import { LANGUAGE_CODES, type Language } from './shared';
 import { useChat } from './useChat';
 import { useSchemes } from './useSchemes';
 import { useSpeech } from './useSpeech';
-import { SchemeLibrary } from './SchemeLibrary';
+import { SchemeLibrary, type LibraryView } from './SchemeLibrary';
+import { usePlanner } from './usePlanner';
 
 export default function App() {
-  const [library, setLibrary] = useState<{ source?: string } | null>(null);
+  const [library, setLibrary] = useState<{ source?: string; view?: LibraryView } | null>(null);
+  const [clearPlan, setClearPlan] = useState(false);
   const [language, setLanguage] = useState<Language>('English');
   const [speechRate, setSpeechRate] = useState(1);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const speech = useSpeech(setToastMessage);
   const catalog = useSchemes();
+  const planner = usePlanner();
+  const savedCount = catalog.schemes.filter(scheme => planner.savedIds.has(scheme.id)).length;
   const chat = useChat({
     language, schemes: catalog.schemes, notify: setToastMessage, stopSpeech: speech.stopSpeech,
     readAloud: answer => speech.speak(answer, language, speechRate),
@@ -44,13 +48,13 @@ export default function App() {
   function confirmClearChat() {
     chat.clear();
     formRef.current?.reset();
-    setToastMessage(null);
+    setToastMessage(clearPlan && !planner.clear() ? currentUI.saveFailed : null);
     clearDialog.current?.close();
   }
 
-  function openLibrary(source?: string) {
+  function openLibrary(source?: string, view?: LibraryView) {
     speech.stopSpeech();
-    setLibrary({ source });
+    setLibrary({ source, view });
   }
 
   function documentLinks(names: string[]) {
@@ -84,7 +88,7 @@ export default function App() {
             </button>
           )}
           <button
-            onClick={() => clearDialog.current?.showModal()}
+            onClick={() => { setClearPlan(false); clearDialog.current?.showModal(); }}
             className="text-xs font-medium text-gray-400 hover:text-white bg-[#2f2f2f] hover:bg-[#383838] p-2 rounded-lg transition-colors flex items-center justify-center"
             title={currentUI.clear}
           >
@@ -162,9 +166,21 @@ export default function App() {
                 </button>
               ))}
             </div>
-            <button onClick={() => openLibrary()} className="flex items-center gap-2 mt-5 p-2 text-sm font-medium text-amber-200 hover:text-amber-100 hover:underline underline-offset-4">
-              <BookOpen size={17} /> {currentUI.browse}
-            </button>
+            <div className="flex flex-wrap items-center justify-center mt-5 gap-x-3 gap-y-1 text-sm font-medium text-amber-200">
+              <button onClick={() => openLibrary()} className="flex items-center gap-2 p-2 hover:underline underline-offset-4">
+                <BookOpen size={17} />{currentUI.browse}
+              </button>
+              {catalog.schemes.length > 1 && (
+                <button onClick={() => openLibrary(undefined, 'compare')} className="flex items-center gap-2 p-2 hover:underline underline-offset-4">
+                  <Columns2 size={17} />{currentUI.compare}
+                </button>
+              )}
+              {savedCount > 0 && (
+                <button onClick={() => openLibrary(undefined, 'saved')} className="flex items-center gap-2 p-2 hover:underline underline-offset-4">
+                  <Bookmark size={17} fill="currentColor" />{currentUI.saved} ({savedCount})
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -271,7 +287,8 @@ export default function App() {
       <Composer chat={chat} speech={speech} language={language} formRef={formRef} onOpen={openLibrary} />
 
       {library && (
-        <SchemeLibrary language={language} catalog={catalog} source={library.source} onClose={() => setLibrary(null)}
+        <SchemeLibrary language={language} catalog={catalog} source={library.source} initialView={library.view}
+          planner={planner} onClose={() => setLibrary(null)}
           onSelect={isLoading ? undefined : scheme => {
             chat.setSelected(scheme);
             formRef.current?.querySelector('textarea')?.focus();
@@ -281,6 +298,13 @@ export default function App() {
       <dialog ref={clearDialog} aria-labelledby="clear-title" lang={LANGUAGE_CODES[language]} dir={language === 'Urdu' ? 'rtl' : 'ltr'}
         className="m-auto bg-[#2f2f2f] text-white rounded-2xl p-6 max-w-sm shadow-2xl border border-white/10 backdrop:bg-black/60 backdrop:backdrop-blur-sm">
         <h3 id="clear-title" className="text-lg font-semibold mb-6">{currentUI.confirm}</h3>
+        {planner.plan.length > 0 && (
+          <label className="flex gap-3 items-start mb-6 text-gray-200 text-sm cursor-pointer">
+            <input type="checkbox" className="shrink-0 mt-0.5 size-4 accent-amber-200" checked={clearPlan}
+              onChange={event => setClearPlan(event.target.checked)} />
+            {currentUI.clearPlan}
+          </label>
+        )}
         <div className="flex justify-end gap-3">
           <button
             onClick={() => clearDialog.current?.close()}

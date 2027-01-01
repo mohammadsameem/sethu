@@ -97,9 +97,6 @@ export function Composer({ language, chat, speech, formRef, onOpen }: ComposerPr
       {draft.length >= MAX_MESSAGE_LENGTH - 100 && (
         <p className="text-right text-xs text-amber-200 mt-2" role="status">{draft.length} / {MAX_MESSAGE_LENGTH}</p>
       )}
-      <div lang={LANGUAGE_CODES[language]} dir="auto" className="text-center mt-3 text-xs text-gray-400">
-        {ui.disclaimer}
-      </div>
     </div>
   );
 }

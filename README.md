@@ -45,9 +45,20 @@ Open [127.0.0.1:3000](http://127.0.0.1:3000). The production server listens on t
 - Select **Stop generating** to cancel a pending answer and keep the conversation. **Try again** resends the most recent unanswered question and preserves any text in the input box.
 - Select **Read aloud** to hear a typed answer or local excerpt. Select **Stop reading** to end playback. Voice questions trigger automatic playback. Available voices depend on the browser and operating system.
 
+### Save, compare and prepare
+
+These tools work with the local summaries without calling a model.
+
+- **Save a scheme** with the bookmark next to its title. Open **Saved** to see your bookmarks. Removing a bookmark keeps any checked documents.
+- **Compare** two schemes from the home screen or a scheme summary. Choose the two titles and switch between eligibility, benefits, required documents and application steps. The original English sections appear side by side on larger screens and stack on phones.
+- **Checklist** appears on a scheme summary when its documents are listed as separate items. Tick the items you have ready. The count tracks your preparation and does not determine eligibility. **Reset checklist** clears the ticks for that scheme.
+- **Download checklist** saves a UTF-8 text file with the scheme name, current document list, tick marks and any available application steps. The download excludes your chat and other schemes.
+
 ### Privacy and shared devices
 
-After setup, typed chat uses the local server and Ollama and can run offline. The browser saves the conversation in local storage when available. Use **Clear Chat** before handing over a shared device. This clears the local conversation, cancels the current request and stops speech.
+After setup, typed chat uses the local server and Ollama and can run offline. The browser saves the conversation in local storage when available. Bookmarks and checked document labels are stored separately in the same browser. You never need to upload documents. If browser storage is blocked, changes can disappear on refresh.
+
+**Clear Chat** clears the local conversation, cancels the current request and stops speech. On a shared device, also select **Also clear saved schemes and checklist progress** before confirming. Previously downloaded text files remain on the device.
 
 The browser handles speech recognition and playback. Some browser and voice combinations use online services. For offline use or sensitive questions, type the question and skip audio playback. Avoid entering personal identifiers.
 
