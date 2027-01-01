@@ -1,4 +1,4 @@
-import { MAX_MESSAGE_LENGTH, parseLanguage, type Language } from '../shared';
+import { MAX_MESSAGE_LENGTH, parseLanguage, type Language, type Scheme } from '../shared';
 import { generateAnswer } from './ai';
 import type { createRetriever } from './rag';
 
@@ -27,10 +27,11 @@ export async function answerQuestion(
   language: Language | undefined,
   retrieve: ReturnType<typeof createRetriever>,
   signal: AbortSignal,
+  selected?: Scheme,
 ) {
   const { question, detectedLanguage } = await translateQuestion(message, signal);
   const targetLanguage = language ?? detectedLanguage;
-  const chunks = await retrieve(question, 3, signal);
+  const chunks = await retrieve(question, 3, signal, selected);
   const context = chunks.map(chunk => chunk.content).join('\n\n---\n\n');
 
   let answer = 'I could not match your question to a local scheme document. Please include the scheme name or check official sources.';

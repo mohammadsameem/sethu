@@ -15,6 +15,8 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000) and select **Browse schemes**. The local library works without a model. Search in English by name, abbreviation or topic, such as `PMAY` or `LPG`, and select a result to read the summary.
 
+Select **Ask about this scheme** to see shortcuts for eligibility, benefits, documents and how to apply. Each shortcut copies the original English section into the conversation without invoking Ollama. The **Local summary · English** label identifies these excerpts. A shortcut leaves any draft in the message box.
+
 For AI answers, install [Ollama](https://ollama.com/), check that it is running at `http://127.0.0.1:11434` and download the models in a second terminal.
 
 ```sh
@@ -36,10 +38,12 @@ Open [127.0.0.1:3000](http://127.0.0.1:3000). The production server listens on t
 ## Using Sethu
 
 - Choose English, Hindi, Bengali, Telugu, Marathi, Tamil, Urdu, Gujarati, Kannada, Malayalam, Punjabi or Odia. Translation quality depends on the local model.
-- Type a question, select an example or use the microphone. Press Shift+Enter for a new line. Each question stands alone, so include the scheme name in follow-up questions.
+- Type a question, select an example or use the microphone. Press Shift+Enter for a new line. You can draft your next question while Sethu prepares an answer.
+- The scheme shown above the message box applies to follow-ups such as “How do I apply?” Sethu selects a scheme when an answer or a local suggestion has one matching document. Select **Clear scheme selection** to return to general questions. Naming another recognized scheme in a question takes priority.
+- Follow-ups use the current question and selected scheme ID. Sethu does not send earlier messages or personal details from previous questions to the model.
 - Expand **Documents consulted** and select a title to read the current local summary. A title indicates which document the model received. It does not verify every statement in the answer.
 - Select **Stop generating** to cancel a pending answer and keep the conversation. **Try again** resends the most recent unanswered question and preserves any text in the input box.
-- Select **Read aloud** to hear a typed answer. Voice questions trigger automatic playback. Available voices depend on the browser and operating system.
+- Select **Read aloud** to hear a typed answer or local excerpt. Select **Stop reading** to end playback. Voice questions trigger automatic playback. Available voices depend on the browser and operating system.
 
 ### Privacy and shared devices
 
@@ -54,11 +58,13 @@ The browser handles speech recognition and playback. Some browser and voice comb
 3. If the embedding model is missing or its output is unusable, Sethu searches titles and document text by keyword. With no matches, it asks for a scheme name. The chat model is still required.
 4. Sethu asks `llama3` to answer from the selected documents and translates the result into the requested language. [The Ollama client](src/services/ai.ts) limits each model call to two minutes.
 
-To add a scheme, put a UTF-8 `.md` file in `data/schemes/` with the scheme name as a first-level heading. Restart Sethu after adding or editing documents to refresh the in-memory index.
+To add a scheme, put a UTF-8 `.md` file in `data/schemes/` with the scheme name as a first-level heading. The shortcuts recognize the second-level headings `## Eligibility Criteria`, `## Benefits`, `## Required Documents` and `## How to Apply`. Restart Sethu and refresh the page after editing the files.
 
 ## API and checks
 
 `GET /api/schemes` returns the local library as a `schemes` array. Each item contains `id`, `schemeName` and Markdown `content`. The browser filters the results locally.
+
+`POST /api/chat` can include an optional `schemeId` from the library to scope a follow-up. The server rejects unknown IDs before calling Ollama.
 
 `POST /api/chat` accepts a JSON object containing a nonblank `message` of up to 2,000 characters. The optional `language` can be a supported name or code such as `Hindi`, `hi` or `hi-IN`. Omit it to use the detected language. Responses include `answer`, `sources`, `chunksRetrieved`, `detectedLanguage` and `targetLanguage`. On model failure the API returns an error status with `error` and a list of local title `matches`.
 
@@ -69,6 +75,8 @@ npm run build
 ```
 
 The tests use the local scheme files, a temporary HTTP server and simulated Ollama responses. They run without a model download. The lint command runs strict TypeScript checks.
+
+Run `npm run test:browser` to check the mobile and desktop chat flows. This starts a temporary Vite server and launches a headless browser with an isolated profile. The default browser is Microsoft Edge on Windows and Google Chrome elsewhere. Set `SETHU_BROWSER` to `msedge` or `chrome` to choose the installed browser. The test suite simulates chat responses and reads the real local library.
 
 ## Screenshots
 

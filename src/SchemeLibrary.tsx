@@ -3,44 +3,26 @@ import { ArrowLeft, BookOpen, ChevronRight, Search, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { UI_TRANSLATIONS } from './languages';
 import { filterSchemes, LANGUAGE_CODES, type Language, type Scheme } from './shared';
+import type { useSchemes } from './useSchemes';
 
 interface LibraryProps {
   language: Language;
   source?: string;
   onClose: () => void;
+  catalog: ReturnType<typeof useSchemes>;
+  onSelect?: (scheme: Scheme) => void;
 }
 
-export function SchemeLibrary({ language, source, onClose }: LibraryProps) {
+export function SchemeLibrary({ language, source, onClose, catalog, onSelect }: LibraryProps) {
   const ui = UI_TRANSLATIONS[language];
   const dialog = useRef<HTMLDialogElement>(null);
-  const [schemes, setSchemes] = useState<Scheme[]>([]);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const { schemes, status, retry } = catalog;
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(source);
 
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
-
-  useEffect(() => {
-    if (status !== 'loading') return;
-    const controller = new AbortController();
-    async function load() {
-      try {
-        const response = await fetch('/api/schemes', { signal: controller.signal });
-        if (!response.ok) throw new Error();
-        const data = await response.json();
-        if (!Array.isArray(data?.schemes)) throw new Error();
-        if (controller.signal.aborted) return;
-        setSchemes(data.schemes);
-        setStatus('ready');
-      } catch {
-        if (!controller.signal.aborted) setStatus('error');
-      }
-    }
-    void load();
-    return () => controller.abort();
-  }, [status]);
 
   const active = schemes.find(scheme => scheme.schemeName === selected);
   const results = filterSchemes(schemes, query);
@@ -66,7 +48,7 @@ export function SchemeLibrary({ language, source, onClose }: LibraryProps) {
       ) : status === 'error' ? (
         <div className="p-6" role="alert">
           <p lang="en">Could not load the local documents. Check the Sethu server and scheme files.</p>
-          <button className="mt-3 text-amber-200 underline" onClick={() => setStatus('loading')}>{ui.retry}</button>
+          <button className="mt-3 text-amber-200 underline" onClick={retry}>{ui.retry}</button>
         </div>
       ) : selected ? (
         <div className="overflow-y-auto px-5 py-5 sm:px-7" tabIndex={0} dir="ltr" lang="en">
@@ -97,7 +79,15 @@ export function SchemeLibrary({ language, source, onClose }: LibraryProps) {
           {results.length === 0 && <p role="status" className="pb-6 px-6 text-sm text-gray-300">{ui.noResults}</p>}
         </>
       )}
-      <footer className="text-xs text-gray-400 px-5 py-3 border-t border-white/10">{ui.disclaimer}</footer>
+      <footer className="text-xs text-gray-400 px-5 py-3 border-t border-white/10">
+        {active && onSelect && (
+          <button className="w-full mb-3 rounded-xl px-4 py-3 text-sm font-semibold text-[#212121] bg-amber-200 hover:bg-amber-100"
+            onClick={() => { dialog.current?.close(); onSelect(active); }}>
+            {ui.ask}
+          </button>
+        )}
+        {ui.disclaimer}
+      </footer>
     </dialog>
   );
 }

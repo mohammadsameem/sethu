@@ -76,6 +76,51 @@ test('missing scheme files fail consistently before calling the model', async t 
   assert.equal(calls.length, 0);
 });
 
+test('a follow-up uses only the selected document and a named scheme takes precedence', async t => {
+  const { post, calls } = await setup(t, call =>
+    call.format ? chat('{"detectedLanguage":"English"}') : chat('Answer'));
+  const followUp = await post({ message: 'How do I apply?', schemeId: 'pm-kisan' });
+  assert.equal(followUp.status, 200);
+  assert.deepEqual(followUp.data.sources, ['Pradhan Mantri Kisan Samman Nidhi (PM-KISAN)']);
+  assert.match(calls[1].messages[0].content, /PM-KISAN/);
+  assert.doesNotMatch(calls[1].messages[0].content, /Ayushman/);
+  assert.equal(calls[1].messages[1].content, 'How do I apply?');
+
+  const changed = await post({ message: 'What about PM-JAY?', schemeId: 'pm-kisan' });
+  assert.equal(changed.data.sources.length, 1);
+  assert.match(changed.data.sources[0], /Ayushman/);
+  assert.doesNotMatch(calls[3].messages[0].content, /PM-KISAN/);
+  const compared = await post({ message: 'Compare PMAY and PMUY', schemeId: 'pm-kisan' });
+  assert.equal(compared.data.sources.length, 2);
+  assert.equal(calls.length, 6);
+  assert.ok(calls.every(call => call.model === 'llama3'));
+});
+
+test('a translated follow-up can switch the selected scheme', async t => {
+  const { post } = await setup(t, call => call.format
+    ? chat('{"detectedLanguage":"Hindi","englishQuery":"What documents are needed for PMAY?"}')
+    : chat('Answer'));
+  const { data } = await post({ message: 'पीएम आवास योजना के लिए कौन से दस्तावेज़ चाहिए?', schemeId: 'pm-kisan' });
+  assert.deepEqual(data.sources, ['Pradhan Mantri Awas Yojana (PMAY)']);
+  assert.equal(data.targetLanguage, 'Hindi');
+});
+
+test('invalid scheme selections are rejected before sending a question to the model', async t => {
+  const { post, calls } = await setup(t, () => assert.fail('unexpected model call'));
+  for (const schemeId of ['unknown', '', ['pm-kisan'], { id: 'pm-kisan' }, null, 1]) {
+    assert.equal((await post({ message: 'How do I apply?', schemeId })).status, 400);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('local suggestions respect the selected scheme during model failure', async t => {
+  const { post } = await setup(t, () => { throw new Error('offline'); });
+  const { data } = await post({ message: 'What documents do I need?', schemeId: 'pm-kisan' });
+  assert.deepEqual(data.matches, ['Pradhan Mantri Kisan Samman Nidhi (PM-KISAN)']);
+  const changed = await post({ message: 'What about PMAY?', schemeId: 'pm-kisan' });
+  assert.deepEqual(changed.data.matches, ['Pradhan Mantri Awas Yojana (PMAY)']);
+});
+
 test('invalid chat requests are rejected as JSON before invoking Ollama', async t => {
   const { post, calls } = await setup(t, () => chat('unexpected'));
   for (const body of ['{', {}, { message: 7 }, { message: '   ' }, { message: 'x'.repeat(2001) },

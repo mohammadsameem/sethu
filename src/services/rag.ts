@@ -74,21 +74,30 @@ function keywordMatches(documents: Scheme[], query: string) {
   })).filter(item => item.score > 0);
 }
 
-export function findLocalMatches(documents: Scheme[], query: string) {
+// An explicit name in a new question always takes precedence over the
+// selection carried over from the previous answer.
+function scopedSchemes(documents: Scheme[], query: string, selected?: Scheme) {
   const named = namedSchemes(documents, query);
-  if (named.length) return named;
+  return named.length || !selected ? named : [selected];
+}
+
+export function findLocalMatches(documents: Scheme[], query: string, selected?: Scheme) {
+  const scoped = scopedSchemes(documents, query, selected);
+  if (scoped.length) return scoped;
   return keywordMatches(documents, query).sort((a, b) => b.score - a.score).map(item => item.doc);
 }
 
 export function createRetriever(getDocuments = createSchemeLoader(), embed = embedTexts) {
   let index: Promise<number[][]> | undefined;
 
-  return async function retrieveRelevantChunks(query: string, topK = 3, signal?: AbortSignal): Promise<Scheme[]> {
+  return async function retrieveRelevantChunks(
+    query: string, topK = 3, signal?: AbortSignal, selected?: Scheme,
+  ): Promise<Scheme[]> {
     if (!query.trim() || !Number.isInteger(topK) || topK <= 0) return [];
     signal?.throwIfAborted();
     const documents = getDocuments();
-    const named = namedSchemes(documents, query);
-    if (named.length) return named.slice(0, topK);
+    const scoped = scopedSchemes(documents, query, selected);
+    if (scoped.length) return scoped.slice(0, topK);
 
     let ranked;
     try {

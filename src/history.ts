@@ -5,6 +5,8 @@ export type Message = {
   content: string;
   language?: Language;
   sources?: string[];
+  schemeId?: string;
+  fromDocument?: boolean;
 };
 
 const KEY = 'sethu_chat_messages';
@@ -20,6 +22,8 @@ export function loadHistory(): Message[] {
     const messages = stored.filter((msg): msg is Message =>
       (msg?.role === 'user' || msg?.role === 'assistant') && typeof msg.content === 'string' &&
       (msg.language === undefined || (typeof msg.language === 'string' && Object.hasOwn(LANGUAGE_CODES, msg.language))) &&
+      (msg.schemeId === undefined || typeof msg.schemeId === 'string') &&
+      (msg.fromDocument === undefined || typeof msg.fromDocument === 'boolean') &&
       (msg.sources === undefined || isSourceList(msg.sources)));
     // Older versions persisted a fixed trilingual greeting before every chat.
     if (messages[0]?.role === 'assistant' && messages[0].content.startsWith('Hello! I am Sethu,')) {

@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "node -e \"for (const dir of ['dist', 'dist-server']) require('node:fs').rmSync(dir, { recursive: true, force: true })\"",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "test:browser": "tsx --test tests/browser.spec.ts"
   },
   "dependencies": {
     "dotenv": "^17.2.3",
@@ -28,6 +29,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.0.4",
     "esbuild": "^0.25.0",
+    "playwright-core": "^1.66.1",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
